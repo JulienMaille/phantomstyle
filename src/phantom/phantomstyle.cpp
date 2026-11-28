@@ -1526,6 +1526,7 @@ void PhantomStyle::drawPrimitive(PrimitiveElement elem,
   using Swatchy = Phantom::Swatchy;
   using namespace Phantom::SwatchColors;
   namespace Ph = Phantom;
+  namespace Dc = Phantom::DeriveColors;
   auto ph_swatchPtr = getCachedSwatchOfQPalette(
       &d->swatchCache, &d->headSwatchFastKey, option->palette);
   const Ph::PhSwatch& swatch = *ph_swatchPtr.data();
@@ -2170,8 +2171,11 @@ void PhantomStyle::drawPrimitive(PrimitiveElement elem,
       break;
     bool isEnabled = option->state & State_Enabled;
     Q_UNUSED(isEnabled);
-    bool hasFocus = (option->state & State_HasFocus &&
-                     option->state & State_KeyboardFocusChange) || option->state & State_MouseOver;
+    const bool hasKeyboardFocus =
+        (option->state & State_HasFocus) &&
+        (option->state & State_KeyboardFocusChange);
+    const bool isHovered = option->state & State_MouseOver;
+    bool hasFocus = hasKeyboardFocus || isHovered;
     const qreal rounding = Ph::PushButton_Rounding;
     Swatchy outline = S_frame_outline;
     Swatchy fill = S_button;
@@ -2186,8 +2190,14 @@ void PhantomStyle::drawPrimitive(PrimitiveElement elem,
     } else if (hasFocus) {
       fill = S_highlight_hover;
     }
-    if (hasFocus || isDefault) {
+    if (hasKeyboardFocus || isDefault) {
       outline = S_highlight_outline;
+    } else if (isHovered &&
+               Dc::hack_isVeryDarkCol(option->palette.color(QPalette::Window))) {
+      // A highlight-derived outline is much lighter than the surrounding
+      // surface in a dark palette, which makes hovered buttons and combo
+      // boxes look like they have a glaring white border.
+      outline = S_frame_outline;
     }
     QRect r = option->rect;
     Ph::PSave save(painter);
