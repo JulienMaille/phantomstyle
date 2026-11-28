@@ -177,6 +177,32 @@ int main(int argc, char** argv) {
     require(qAbs(delta) <= 0.3, "spinbox chevrons symmetric at odd height");
   }
 
+  {
+    // A dark palette is allowed to have a light Highlight color (it is used
+    // for selection). Hover must not turn that into a glaring white outline.
+    QPalette dark;
+    dark.setColor(QPalette::Window, QColor(60, 61, 64));
+    dark.setColor(QPalette::Button, QColor(74, 75, 80));
+    dark.setColor(QPalette::Base, QColor(46, 47, 49));
+    dark.setColor(QPalette::Highlight, QColor(0xbfc7d5));
+    auto outlineLum = [&](bool hover) {
+      QImage img(80, 30, QImage::Format_ARGB32);
+      img.fill(dark.color(QPalette::Window));
+      QPainter p(&img);
+      QStyleOptionButton opt;
+      opt.rect = QRect(2, 2, 60, 22);
+      opt.state = QStyle::State_Enabled |
+                  (hover ? QStyle::State_MouseOver : QStyle::State_None);
+      opt.palette = dark;
+      app.style()->drawPrimitive(QStyle::PE_PanelButtonCommand, &opt, &p,
+                                 nullptr);
+      p.end();
+      return qGray(img.pixel(opt.rect.center().x(), opt.rect.top()));
+    };
+    require(qAbs(outlineLum(true) - outlineLum(false)) <= 20,
+            "dark hover outline stays subtle");
+  }
+
   if (failures) {
     fprintf(stderr, "smoketest: %d failure(s)\n", failures);
     return 1;
