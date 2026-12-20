@@ -20,6 +20,7 @@
 #include <QTableWidget>
 #include <cstdio>
 
+#include "phantomcolor.h"
 #include "phantomstyle.h"
 
 static int failures = 0;
@@ -377,6 +378,34 @@ int main(int argc, char** argv) {
         QStyle::CC_Slider, &sopt, QStyle::SC_SliderGroove, nullptr);
     require(groove.height() == 16 / 2,
             "slider groove thickness is half the slider thickness");
+  }
+
+  {
+    // Color math invariants.
+    require(Phantom::normalizeHue(-1.0) == 359.0,
+            "normalizeHue wraps negative angles");
+    require(Phantom::normalizeHue(360.0) == 0.0,
+            "normalizeHue wraps 360 to 0");
+    require(!qIsNaN(Phantom::normalizeHue(qQNaN())),
+            "normalizeHue maps NaN to a finite hue");
+    require(Phantom::saturate(qQNaN()) == 0.0, "saturate maps NaN to 0");
+    const Phantom::Hsl clamps(-45.0, 2.0, -1.0);
+    require(clamps.h >= 0.0 && clamps.h < 360.0 && clamps.s == 1.0 &&
+                clamps.l == 0.0,
+            "Hsl constructor clamps and wraps its inputs");
+    auto near = [](const QColor& a, const QColor& b, int tol) {
+      return qAbs(a.red() - b.red()) <= tol &&
+             qAbs(a.green() - b.green()) <= tol &&
+             qAbs(a.blue() - b.blue()) <= tol;
+    };
+    require(near(Phantom::Hsl(0.0, 0.0, 0.0).toQColor(), QColor(0, 0, 0), 1),
+            "Hsl black round-trip");
+    require(near(Phantom::Hsl(0.0, 0.0, 1.0).toQColor(),
+                 QColor(255, 255, 255), 1),
+            "Hsl white round-trip");
+    const QColor red(200, 40, 40);
+    require(near(Phantom::Hsl::ofQColor(red).toQColor(), red, 2),
+            "Hsl/QColor round-trip");
   }
 
   if (failures) {

@@ -184,10 +184,12 @@ static const bool ScrollAreaModern = true;
 // per-widget style hint associated with it.
 static const bool TabBar_InactiveTabsHaveSpecular = false;
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 static double dpr(const QWidget* widget) {
   auto window = widget ? widget->windowHandle() : nullptr;
   return window ? window->devicePixelRatio() : 1.;
 }
+#endif
 
 struct Grad {
   Grad(const QColor& from, const QColor& to) {
