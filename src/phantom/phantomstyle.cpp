@@ -544,12 +544,12 @@ uint accurate_hash_qpalette(const QPalette& p) {
       QPalette::Text,           QPalette::WindowText, QPalette::Highlight,
       QPalette::HighlightedText, QPalette::Shadow};
   for (int i = 0; i < (int)(sizeof(roles) / sizeof(roles[0])); ++i) {
-    h = c(h, p.color(roles[i]).rgb());
+    h = c(h, p.color(roles[i]).rgba());
   }
   // The swatch also reads these disabled-group colors; include them so a
   // palette change to them invalidates the cache.
-  h = c(h, p.color(QPalette::Disabled, QPalette::WindowText).rgb());
-  h = c(h, p.color(QPalette::Disabled, QPalette::Button).rgb());
+  h = c(h, p.color(QPalette::Disabled, QPalette::WindowText).rgba());
+  h = c(h, p.color(QPalette::Disabled, QPalette::Button).rgba());
   return h;
 }
 
@@ -4448,6 +4448,13 @@ void PhantomStyle::drawComplexControl(ComplexControl control,
 int PhantomStyle::pixelMetric(PixelMetric metric, const QStyleOption* option,
                               const QWidget* widget) const {
   int val = -1;
+  auto fontMetricsOf = [&]() {
+    if (option)
+      return option->fontMetrics;
+    if (widget)
+      return widget->fontMetrics();
+    return QFontMetrics(qApp->font());
+  };
   if (Phantom::PatchedQtMetrics<QStyle>::isButtonIconLabelMargin(
           static_cast<int>(metric))) {
     return -15;
@@ -4496,21 +4503,13 @@ int PhantomStyle::pixelMetric(PixelMetric metric, const QStyleOption* option,
   case PM_TitleBarHeight:
     val = 24;
     break;
-  case PM_ScrollBarExtent: {
-    const QFontMetrics fm = option ? option->fontMetrics
-                                   : widget ? widget->fontMetrics()
-                                            : QFontMetrics(qApp->font());
-    val = fm.height() - 2;
+  case PM_ScrollBarExtent:
+    val = fontMetricsOf().height() - 2;
     break;
-  }
   case PM_SliderThickness:
-  case PM_SliderLength: {
-    const QFontMetrics fm = option ? option->fontMetrics
-                                   : widget ? widget->fontMetrics()
-                                            : QFontMetrics(qApp->font());
-    val = fm.height() + 2;
+  case PM_SliderLength:
+    val = fontMetricsOf().height() + 2;
     break;
-  }
   case PM_DockWidgetTitleMargin:
     val = 1;
     break;

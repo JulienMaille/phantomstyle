@@ -13,6 +13,7 @@
 #include <QSlider>
 #include <QStyleFactory>
 #include <QStyleOptionButton>
+#include <QStyleOptionMenuItem>
 #include <QSpinBox>
 #include <QStyleOptionSlider>
 #include <QStyleOptionSpinBox>
@@ -245,6 +246,11 @@ int main(int argc, char** argv) {
     };
     require(drawCheckMark(a) != drawCheckMark(b),
             "palette hash covers disabled-group colors");
+    QPalette translucent = a;
+    translucent.setColor(QPalette::Disabled, QPalette::WindowText,
+                         QColor(255, 0, 0, 64));
+    require(drawCheckMark(a) != drawCheckMark(translucent),
+            "palette hash includes alpha");
   }
 
   {
@@ -296,6 +302,81 @@ int main(int argc, char** argv) {
     const QImage extra =
         renderSpin(QStyle::SC_SpinBoxUp | QStyle::SC_SpinBoxFrame);
     require(one == extra, "spinbox pressed fill ignores extra active bits");
+  }
+
+  {
+    // Exclusive (radio) menu item: the dot must sit at the center of the
+    // check rect, not at rw / dim from its top-left corner.
+    QFont big = app.font();
+    big.setPointSize(big.pointSize() + 20);
+    const QFontMetrics fm(big);
+    QStyleOptionMenuItem mopt;
+    mopt.rect = QRect(0, 0, 420, fm.height() * 2);
+    mopt.state = QStyle::State_Enabled;
+    mopt.menuItemType = QStyleOptionMenuItem::Normal;
+    mopt.checkType = QStyleOptionMenuItem::Exclusive;
+    mopt.checked = true;
+    mopt.text = QStringLiteral("Item");
+    QPalette menuPal;
+    menuPal.setColor(QPalette::Window, QColor(255, 255, 255));
+    menuPal.setColor(QPalette::Button, QColor(255, 255, 255));
+    menuPal.setColor(QPalette::ButtonText, QColor(0, 0, 0));
+    menuPal.setColor(QPalette::WindowText, QColor(0, 0, 0));
+    menuPal.setColor(QPalette::Text, QColor(0, 0, 0));
+    menuPal.setColor(QPalette::HighlightedText, QColor(255, 255, 255));
+    mopt.palette = menuPal;
+    mopt.fontMetrics = fm;
+    mopt.font = big;
+    QImage img(mopt.rect.size(), QImage::Format_ARGB32);
+    img.fill(menuPal.color(QPalette::Window));
+    QPainter p(&img);
+    app.style()->drawControl(QStyle::CE_MenuItem, &mopt, &p, nullptr);
+    p.end();
+    int minX = 100000, maxX = -1, minY = 100000, maxY = -1;
+    for (int y = mopt.rect.top(); y <= mopt.rect.bottom(); ++y) {
+      for (int x = mopt.rect.left(); x < 60; ++x) {
+        if (qGray(img.pixel(x, y)) < 128) {
+          minX = qMin(minX, x);
+          maxX = qMax(maxX, x);
+          minY = qMin(minY, y);
+          maxY = qMax(maxY, y);
+        }
+      }
+    }
+    const int fh = fm.height();
+    const int frame = 1;
+    const int leftMargin = fh / 4;
+    const int topMargin = fh / 4;
+    const int checkVMargin = (int)(fh * 0.2);
+    const int checkWidth = fh - 2 * checkVMargin;
+    const int checkRightSpace = 2 * (fh / 3 - fh / 4);
+    const double expectedX = mopt.rect.left() + frame + leftMargin +
+                             checkRightSpace + checkWidth / 2.0;
+    const double expectedY = mopt.rect.top() + frame + topMargin + fh / 2.0;
+    const double dotX = (minX + maxX) / 2.0;
+    const double dotY = (minY + maxY) / 2.0;
+    require(maxX >= minX && qAbs(dotX - expectedX) <= 1.5 &&
+                qAbs(dotY - expectedY) <= 1.5,
+            "exclusive menu dot is centered in its check rect");
+  }
+
+  {
+    // The groove thickness must be exactly half of PM_SliderThickness (the
+    // metric is already DPI-scaled; it must not be scaled twice).
+    FixedThicknessPhantomStyle style;
+    QStyleOptionSlider sopt;
+    sopt.state = QStyle::State_Enabled;
+    sopt.rect = QRect(0, 0, 120, 16);
+    sopt.minimum = 0;
+    sopt.maximum = 100;
+    sopt.sliderPosition = 40;
+    sopt.sliderValue = 40;
+    sopt.orientation = Qt::Horizontal;
+    sopt.subControls = QStyle::SC_All;
+    const QRect groove = style.subControlRect(
+        QStyle::CC_Slider, &sopt, QStyle::SC_SliderGroove, nullptr);
+    require(groove.height() == 16 / 2,
+            "slider groove thickness is half the slider thickness");
   }
 
   if (failures) {
