@@ -13,7 +13,9 @@
 #include <QSlider>
 #include <QStyleFactory>
 #include <QStyleOptionButton>
+#include <QStyleOptionGroupBox>
 #include <QStyleOptionMenuItem>
+#include <QStyleOptionProgressBar>
 #include <QSpinBox>
 #include <QStyleOptionSlider>
 #include <QStyleOptionSpinBox>
@@ -406,6 +408,79 @@ int main(int argc, char** argv) {
     const QColor red(200, 40, 40);
     require(near(Phantom::Hsl::ofQColor(red).toQColor(), red, 2),
             "Hsl/QColor round-trip");
+  }
+
+  {
+    // Group box top margin must use the font-derived indicator height, not
+    // the 14 px fallback of pixelMetric called without option/widget.
+    QFont f = app.font();
+    f.setPixelSize(8);
+    const int fh = QFontMetrics(f).height();
+    QStyleOptionGroupBox gopt;
+    gopt.rect = QRect(0, 0, 200, 100);
+    gopt.fontMetrics = QFontMetrics(f);
+    gopt.subControls = QStyle::SC_GroupBoxFrame | QStyle::SC_GroupBoxLabel;
+    gopt.text = QStringLiteral("Group");
+    gopt.palette = app.palette();
+    const QRect frame = app.style()->subControlRect(
+        QStyle::CC_GroupBox, &gopt, QStyle::SC_GroupBoxFrame, nullptr);
+    require(frame.top() == gopt.rect.top() + fh / 2,
+            "group box top margin follows the font");
+  }
+
+  {
+    // Dock widget frame must use derived swatch colors, not palette.light().
+    QPalette dark;
+    dark.setColor(QPalette::Window, QColor(60, 61, 64));
+    dark.setColor(QPalette::Button, QColor(74, 75, 80));
+    dark.setColor(QPalette::Base, QColor(46, 47, 49));
+    dark.setColor(QPalette::WindowText, QColor(208, 209, 212));
+    QImage img(40, 30, QImage::Format_ARGB32);
+    img.fill(Qt::white);
+    QPainter p(&img);
+    QStyleOption opt;
+    opt.rect = QRect(0, 0, 40, 30);
+    opt.state = QStyle::State_Enabled;
+    opt.palette = dark;
+    app.style()->drawPrimitive(QStyle::PE_FrameDockWidget, &opt, &p, nullptr);
+    p.end();
+    require(qGray(img.pixel(1, 15)) < 140,
+            "dock frame highlight is derived from the palette");
+  }
+
+  {
+    // Progress bar fill must follow progress and invertedAppearance.
+    auto renderBar = [&](int progress, bool inverted) {
+      QImage img(120, 30, QImage::Format_ARGB32);
+      img.fill(Qt::white);
+      QPainter p(&img);
+      QStyleOptionProgressBar bar;
+      bar.rect = QRect(2, 2, 100, 16);
+      bar.state = QStyle::State_Enabled | QStyle::State_Horizontal;
+      bar.minimum = 0;
+      bar.maximum = 100;
+      bar.progress = progress;
+      bar.invertedAppearance = inverted;
+      bar.palette = app.palette();
+      bar.fontMetrics = QFontMetrics(app.font());
+      app.style()->drawControl(QStyle::CE_ProgressBarGroove, &bar, &p, nullptr);
+      app.style()->drawControl(QStyle::CE_ProgressBarContents, &bar, &p,
+                               nullptr);
+      p.end();
+      return img;
+    };
+    const QColor base = app.palette().color(QPalette::Base);
+    auto filledAt = [base](const QImage& img, int x) {
+      const QColor c(img.pixel(x, 10));
+      return qAbs(c.red() - base.red()) + qAbs(c.green() - base.green()) +
+                 qAbs(c.blue() - base.blue()) >
+             30;
+    };
+    const QImage normal = renderBar(50, false);
+    const QImage invertedBar = renderBar(50, true);
+    require(filledAt(normal, 12) && !filledAt(normal, 90) &&
+                !filledAt(invertedBar, 12) && filledAt(invertedBar, 90),
+            "progress bar fill respects progress and inversion");
   }
 
   if (failures) {

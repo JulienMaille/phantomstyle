@@ -1559,20 +1559,10 @@ void PhantomStyle::drawPrimitive(PrimitiveElement elem,
     break;
   }
   case PE_FrameDockWidget: {
-    painter->save();
-    QColor softshadow = option->palette.window().color().darker(120);
     QRect r = option->rect;
-    painter->setPen(softshadow);
-    painter->drawRect(r.adjusted(0, 0, -1, -1));
-    painter->setPen(QPen(option->palette.light(), 1));
-    painter->drawLine(QPoint(r.left() + 1, r.top() + 1),
-                      QPoint(r.left() + 1, r.bottom() - 1));
-    painter->setPen(QPen(option->palette.window().color().darker(120)));
-    painter->drawLine(QPoint(r.left() + 1, r.bottom() - 1),
-                      QPoint(r.right() - 2, r.bottom() - 1));
-    painter->drawLine(QPoint(r.right() - 1, r.top() + 1),
-                      QPoint(r.right() - 1, r.bottom() - 1));
-    painter->restore();
+    Ph::fillRectOutline(painter, r, 1, swatch.color(S_window_outline));
+    Ph::fillRectEdges(painter, r.adjusted(1, 1, -1, -1), Qt::LeftEdge, 1,
+                      swatch.color(S_window_lighter));
     break;
   }
   case PE_FrameGroupBox: {
@@ -4061,18 +4051,14 @@ void PhantomStyle::drawComplexControl(ComplexControl control,
         }
       } else {
         Ph::PSave save(painter);
-        float scale = hasFocus ? 0.25f : 0.4f;
+        const qreal scale = hasFocus ? 0.25 : 0.4;
         QRect r = scrollBarSlider;
         if (isHorizontal) {
-          float h = r.height() * scale;
-          //r.setY(r.y() + (r.height() - h) / 2);
-          //r.setHeight(h);
-          r.adjust(0, h + 1, 0, -h);
+          const int pad = int(r.height() * scale);
+          r.adjust(0, pad, 0, -pad);
         } else {
-          float w = r.width() * scale;
-          r.adjust(w, 0, -w, 0);
-          //r.setX(r.x() + (r.width() - w) / 2);
-          //r.setWidth(w);
+          const int pad = int(r.width() * scale);
+          r.adjust(pad, 0, -pad, 0);
         }
         Ph::paintSolidRoundRect(painter, r, hasFocus ? 4 : 1, swatch,
                                 S_base_shadow);
@@ -5173,7 +5159,8 @@ QRect PhantomStyle::subControlRect(ComplexControl control,
       int topMargin = 0;
       if (groupBox->subControls & (SC_GroupBoxLabel | SC_GroupBoxCheckBox)) {
         int fontHeight = option->fontMetrics.height();
-        topMargin = qMax(pixelMetric(PM_IndicatorHeight), fontHeight);
+        topMargin = qMax(pixelMetric(PM_IndicatorHeight, option, widget),
+                         fontHeight);
         if (Ph::GroupBoxLabelOnFrame) {
           topMargin /= 2;
         } else {
