@@ -5,9 +5,12 @@
 //   (pen, brush, render hints; see the CC_ScrollBar thumb fix)
 // - any regression that breaks painting of basic widgets
 #include <QApplication>
+#include <QFontMetrics>
 #include <QImage>
 #include <QPainter>
 #include <QPushButton>
+#include <QScrollBar>
+#include <QSlider>
 #include <QStyleFactory>
 #include <QStyleOptionButton>
 #include <QSpinBox>
@@ -160,9 +163,8 @@ int main(int argc, char** argv) {
                                                    QStyle::SC_SpinBoxDown, &spin);
     auto arrowCenterY = [&](const QRect& r) {
       int min = 100000, max = -1;
-      const int cx = r.center().x();
       for (int y = r.top(); y <= r.bottom(); ++y) {
-        for (int x = cx - 4; x <= cx + 4; ++x) {
+        for (int x = r.left(); x <= r.right(); ++x) {
           if (qGray(img.pixel(x, y)) < 200) {
             min = qMin(min, y);
             max = qMax(max, y);
@@ -171,9 +173,13 @@ int main(int argc, char** argv) {
       }
       return (min + max) / 2.0;
     };
+    // Search only the arrow rects, not the button borders.
+    const int downInset = 2 + (spin.height() & 1);
+    const QRect upArrow = up.adjusted(4, 3, -5, -2);
+    const QRect downArrow = down.adjusted(4, downInset, -5, -3);
     const double center = (spin.height() - 1) / 2.0;
-    const double delta = (arrowCenterY(up) - center) -
-                         (center - arrowCenterY(down));
+    const double delta =
+        (arrowCenterY(upArrow) - center) - (center - arrowCenterY(downArrow));
     require(qAbs(delta) <= 0.3, "spinbox chevrons symmetric at odd height");
   }
 
@@ -201,6 +207,95 @@ int main(int argc, char** argv) {
     };
     require(qAbs(outlineLum(true) - outlineLum(false)) <= 20,
             "dark hover outline stays subtle");
+  }
+
+  {
+    // A dark palette built from QPalette() keeps Qt's light-gray Midlight.
+    // Table grid lines (S_base_divider) must be derived from the dark Base.
+    QPalette dark;
+    dark.setColor(QPalette::Window, QColor(60, 61, 64));
+    dark.setColor(QPalette::Button, QColor(74, 75, 80));
+    dark.setColor(QPalette::Base, QColor(46, 47, 49));
+    dark.setColor(QPalette::WindowText, QColor(208, 209, 212));
+    QStyleOption opt;
+    opt.palette = dark;
+    const QColor grid(
+        app.style()->styleHint(QStyle::SH_Table_GridLineColor, &opt));
+    require(qGray(grid.rgb()) < 120, "dark grid divider derived from Base");
+  }
+
+  {
+    // Palette roles read by the swatch must invalidate the cache too.
+    QPalette a;
+    a.setColor(QPalette::Disabled, QPalette::WindowText, QColor(255, 0, 0));
+    QPalette b = a;
+    b.setColor(QPalette::Disabled, QPalette::WindowText, QColor(0, 255, 0));
+    auto drawCheckMark = [&](const QPalette& pal) {
+      QImage img(24, 24, QImage::Format_ARGB32);
+      img.fill(Qt::white);
+      QPainter p(&img);
+      QStyleOption opt;
+      opt.rect = QRect(2, 2, 20, 20);
+      opt.state = QStyle::State_None;
+      opt.palette = pal;
+      app.style()->drawPrimitive(QStyle::PE_IndicatorMenuCheckMark, &opt, &p,
+                                 nullptr);
+      p.end();
+      return img;
+    };
+    require(drawCheckMark(a) != drawCheckMark(b),
+            "palette hash covers disabled-group colors");
+  }
+
+  {
+    // Slider and scrollbar metrics must follow the widget's own font.
+    QSlider slider;
+    const int baseThick = app.style()->pixelMetric(
+        QStyle::PM_SliderThickness, nullptr, &slider);
+    QFont big = slider.font();
+    big.setPointSize(big.pointSize() + 12);
+    slider.setFont(big);
+    const int thick = app.style()->pixelMetric(QStyle::PM_SliderThickness,
+                                               nullptr, &slider);
+    require(thick > baseThick, "slider thickness follows the widget font");
+
+    QScrollBar scrollBar(Qt::Vertical);
+    const int baseExtent = app.style()->pixelMetric(
+        QStyle::PM_ScrollBarExtent, nullptr, &scrollBar);
+    QFont bigBar = scrollBar.font();
+    bigBar.setPointSize(bigBar.pointSize() + 12);
+    scrollBar.setFont(bigBar);
+    const int extent = app.style()->pixelMetric(
+        QStyle::PM_ScrollBarExtent, nullptr, &scrollBar);
+    require(extent > baseExtent, "scrollbar extent follows the widget font");
+  }
+
+  {
+    // activeSubControls is a flag set: extra bits must not hide the pressed
+    // fill of a spinbox arrow button.
+    auto renderSpin = [&](QStyle::SubControls active) {
+      QImage img(120, 40, QImage::Format_ARGB32);
+      img.fill(Qt::white);
+      QPainter p(&img);
+      QStyleOptionSpinBox opt;
+      opt.rect = QRect(2, 2, 80, 30);
+      opt.state = QStyle::State_Enabled | QStyle::State_Sunken;
+      opt.frame = true;
+      opt.buttonSymbols = QAbstractSpinBox::UpDownArrows;
+      opt.stepEnabled = QAbstractSpinBox::StepUpEnabled |
+                        QAbstractSpinBox::StepDownEnabled;
+      opt.activeSubControls = active;
+      opt.subControls = QStyle::SC_All;
+      opt.palette = app.palette();
+      opt.fontMetrics = QFontMetrics(app.font());
+      app.style()->drawComplexControl(QStyle::CC_SpinBox, &opt, &p, nullptr);
+      p.end();
+      return img;
+    };
+    const QImage one = renderSpin(QStyle::SC_SpinBoxUp);
+    const QImage extra =
+        renderSpin(QStyle::SC_SpinBoxUp | QStyle::SC_SpinBoxFrame);
+    require(one == extra, "spinbox pressed fill ignores extra active bits");
   }
 
   if (failures) {
