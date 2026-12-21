@@ -321,6 +321,7 @@ enum SwatchColor {
   S_itemView_multiSelection_currentBorder,
   S_itemView_headerOnLine,
   S_scrollbarGutter_disabled,
+  S_scrollbar_thumb,
 
   // Aliases
   S_progressBar = S_highlight,
@@ -333,7 +334,7 @@ enum SwatchColor {
 using Swatchy = SwatchColors::SwatchColor;
 
 enum {
-  Num_SwatchColors = SwatchColors::S_scrollbarGutter_disabled + 1,
+  Num_SwatchColors = SwatchColors::S_scrollbar_thumb + 1,
   Num_ShadowSteps = 3,
 };
 
@@ -450,6 +451,13 @@ Q_NEVER_INLINE void PhSwatch::loadFromQPalette(const QPalette& pal) {
       Dc::itemViewMultiSelectionCurrentBorderOf(pal);
   colors[S_itemView_headerOnLine] = Dc::itemViewHeaderOnLineColorOf(pal);
   colors[S_scrollbarGutter_disabled] = colors[S_window];
+  // Prefer an explicit Shadow role when it stands out from the surface
+  // (e.g. Blink's dark palette); otherwise lift the dark window color.
+  const QColor liftedThumb = Dc::adjustLightness(colors[S_window], 0.13);
+  colors[S_scrollbar_thumb] =
+      isDark && colors[S_base_shadow].lightness() > liftedThumb.lightness()
+          ? colors[S_base_shadow]
+          : isDark ? liftedThumb : colors[S_base_shadow];
 
   brushes[S_none] = Qt::NoBrush;
   for (int i = S_none + 1; i < Num_SwatchColors; ++i) {
@@ -4061,7 +4069,7 @@ void PhantomStyle::drawComplexControl(ComplexControl control,
           r.adjust(pad, 0, -pad, 0);
         }
         Ph::paintSolidRoundRect(painter, r, hasFocus ? 4 : 1, swatch,
-                                S_base_shadow);
+                                S_scrollbar_thumb);
       }
     }
 
@@ -4124,7 +4132,7 @@ void PhantomStyle::drawComplexControl(ComplexControl control,
                     swatch, hasRange);
       } else if (hasRange && hasFocus) {
         Phantom::drawArrow(painter, bgRect.adjusted(adj, adj, -adj, -adj),
-                           arrowType, swatch.brush(S_base_shadow));
+                           arrowType, swatch.brush(S_scrollbar_thumb));
       }
     }
 
@@ -4177,7 +4185,7 @@ void PhantomStyle::drawComplexControl(ComplexControl control,
                       swatch, hasRange);
       } else if (hasRange && hasFocus) {
         Phantom::drawArrow(painter, bgRect.adjusted(adj, adj, -adj, -adj),
-                           arrowType, swatch.brush(S_base_shadow));
+                           arrowType, swatch.brush(S_scrollbar_thumb));
       }
     }
     break;
