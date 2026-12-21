@@ -6,7 +6,9 @@ TEMPLATE = lib
 DEFINES += QT_DEPRECATED_WARNINGS
 
 CONFIG += c++11
-CONFIG += rtti_off exceptions_off
+# Keep RTTI enabled: with rtti_off the PhantomStyle vtable has no typeinfo and
+# dynamic_cast on objects from this library can crash in the host application.
+CONFIG += exceptions_off
 
 include(../phantom/phantom.pri)
 
