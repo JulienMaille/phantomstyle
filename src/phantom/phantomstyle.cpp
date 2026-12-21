@@ -184,10 +184,12 @@ static const bool ScrollAreaModern = true;
 // per-widget style hint associated with it.
 static const bool TabBar_InactiveTabsHaveSpecular = false;
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 static double dpr(const QWidget* widget) {
   auto window = widget ? widget->windowHandle() : nullptr;
   return window ? window->devicePixelRatio() : 1.;
 }
+#endif
 
 struct Grad {
   Grad(const QColor& from, const QColor& to) {
@@ -422,7 +424,11 @@ Q_NEVER_INLINE void PhSwatch::loadFromQPalette(const QPalette& pal) {
       isEnabled ? Dc::specularOf(colors[S_button_pressed])
                 : colors[S_button_pressed];
   colors[S_base_shadow] = pal.color(QPalette::Shadow);
-  colors[S_base_divider] = pal.color(QPalette::Midlight);
+  // Derive from Window instead of QPalette::Midlight: apps building a dark
+  // palette rarely override Midlight, so Qt's light-gray default gave glaring
+  // white table grid lines. Using the window divider also keeps the light
+  // theme neutral instead of tinting the grid with Base's blue hue.
+  colors[S_base_divider] = colors[S_window_divider];
   colors[S_windowText_disabled] =
       pal.color(QPalette::Disabled, QPalette::WindowText);
   colors[S_highlight_outline] =
@@ -538,10 +544,14 @@ uint accurate_hash_qpalette(const QPalette& p) {
   constexpr QPalette::ColorRole const roles[] = {
       QPalette::Window,         QPalette::Button,     QPalette::Base,
       QPalette::Text,           QPalette::WindowText, QPalette::Highlight,
-      QPalette::HighlightedText};
+      QPalette::HighlightedText, QPalette::Shadow};
   for (int i = 0; i < (int)(sizeof(roles) / sizeof(roles[0])); ++i) {
-    h = c(h, p.color(roles[i]).rgb());
+    h = c(h, p.color(roles[i]).rgba());
   }
+  // The swatch also reads these disabled-group colors; include them so a
+  // palette change to them invalidates the cache.
+  h = c(h, p.color(QPalette::Disabled, QPalette::WindowText).rgba());
+  h = c(h, p.color(QPalette::Disabled, QPalette::Button).rgba());
   return h;
 }
 
@@ -1549,20 +1559,10 @@ void PhantomStyle::drawPrimitive(PrimitiveElement elem,
     break;
   }
   case PE_FrameDockWidget: {
-    painter->save();
-    QColor softshadow = option->palette.window().color().darker(120);
     QRect r = option->rect;
-    painter->setPen(softshadow);
-    painter->drawRect(r.adjusted(0, 0, -1, -1));
-    painter->setPen(QPen(option->palette.light(), 1));
-    painter->drawLine(QPoint(r.left() + 1, r.top() + 1),
-                      QPoint(r.left() + 1, r.bottom() - 1));
-    painter->setPen(QPen(option->palette.window().color().darker(120)));
-    painter->drawLine(QPoint(r.left() + 1, r.bottom() - 1),
-                      QPoint(r.right() - 2, r.bottom() - 1));
-    painter->drawLine(QPoint(r.right() - 1, r.top() + 1),
-                      QPoint(r.right() - 1, r.bottom() - 1));
-    painter->restore();
+    Ph::fillRectOutline(painter, r, 1, swatch.color(S_window_outline));
+    Ph::fillRectEdges(painter, r.adjusted(1, 1, -1, -1), Qt::LeftEdge, 1,
+                      swatch.color(S_window_lighter));
     break;
   }
   case PE_FrameGroupBox: {
@@ -2743,7 +2743,8 @@ void PhantomStyle::drawControl(ControlElement element,
     QRect filled, nonFilled;
     bool isIndeterminate = false;
     Ph::progressBarFillRects(bar, filled, nonFilled, isIndeterminate);
-    if (isIndeterminate && widget && widget->isVisible())
+    if (isIndeterminate && widget && widget->isVisible() &&
+        !widget->window()->isMinimized())
       QTimer::singleShot(10, const_cast<QWidget*>(widget), SLOT(update()));
     if ((isIndeterminate && !filled.isEmpty()) ||
         (!isIndeterminate && bar->progress > bar->minimum)) {
@@ -2949,7 +2950,7 @@ void PhantomStyle::drawControl(ControlElement element,
           qreal rx, ry, rw, rh;
           QRectF(checkRect).getRect(&rx, &ry, &rw, &rh);
           qreal dim = (qreal)qMin(checkRect.width(), checkRect.height()) * 0.6;
-          QRectF rf(rx + rw / dim, ry + rh / dim, dim, dim);
+          QRectF rf(rx + (rw - dim) / 2, ry + (rh - dim) / 2, dim, dim);
           painter->drawEllipse(rf);
         }
       } else {
@@ -3495,8 +3496,8 @@ void PhantomStyle::drawComplexControl(ComplexControl control,
     bool isLeftToRight = option->direction != Qt::RightToLeft;
     const QRect rect = spinBox->rect;
     bool sunken = spinBox->state & State_Sunken;
-    bool upIsActive = spinBox->activeSubControls == SC_SpinBoxUp;
-    bool downIsActive = spinBox->activeSubControls == SC_SpinBoxDown;
+    bool upIsActive = (spinBox->activeSubControls & SC_SpinBoxUp) != 0;
+    bool downIsActive = (spinBox->activeSubControls & SC_SpinBoxDown) != 0;
     bool hasFocus = option->state & State_HasFocus;
     bool isEnabled = option->state & State_Enabled;
     QRect upRect =
@@ -4050,18 +4051,14 @@ void PhantomStyle::drawComplexControl(ComplexControl control,
         }
       } else {
         Ph::PSave save(painter);
-        float scale = hasFocus ? 0.25f : 0.4f;
+        const qreal scale = hasFocus ? 0.25 : 0.4;
         QRect r = scrollBarSlider;
         if (isHorizontal) {
-          float h = r.height() * scale;
-          //r.setY(r.y() + (r.height() - h) / 2);
-          //r.setHeight(h);
-          r.adjust(0, h + 1, 0, -h);
+          const int pad = int(r.height() * scale);
+          r.adjust(0, pad, 0, -pad);
         } else {
-          float w = r.width() * scale;
-          r.adjust(w, 0, -w, 0);
-          //r.setX(r.x() + (r.width() - w) / 2);
-          //r.setWidth(w);
+          const int pad = int(r.width() * scale);
+          r.adjust(pad, 0, -pad, 0);
         }
         Ph::paintSolidRoundRect(painter, r, hasFocus ? 4 : 1, swatch,
                                 S_base_shadow);
@@ -4439,6 +4436,13 @@ void PhantomStyle::drawComplexControl(ComplexControl control,
 int PhantomStyle::pixelMetric(PixelMetric metric, const QStyleOption* option,
                               const QWidget* widget) const {
   int val = -1;
+  auto fontMetricsOf = [&]() {
+    if (option)
+      return option->fontMetrics;
+    if (widget)
+      return widget->fontMetrics();
+    return QFontMetrics(qApp->font());
+  };
   if (Phantom::PatchedQtMetrics<QStyle>::isButtonIconLabelMargin(
           static_cast<int>(metric))) {
     return -15;
@@ -4488,11 +4492,11 @@ int PhantomStyle::pixelMetric(PixelMetric metric, const QStyleOption* option,
     val = 24;
     break;
   case PM_ScrollBarExtent:
-    val = QFontMetrics(qApp->font()).height() - 2;
+    val = fontMetricsOf().height() - 2;
     break;
   case PM_SliderThickness:
   case PM_SliderLength:
-    val = QFontMetrics(qApp->font()).height()+2;
+    val = fontMetricsOf().height() + 2;
     break;
   case PM_DockWidgetTitleMargin:
     val = 1;
@@ -5035,8 +5039,8 @@ QRect PhantomStyle::subControlRect(ComplexControl control,
     switch (subControl) {
     case SC_SliderHandle: {
       if (slider->orientation == Qt::Horizontal) {
-        rect.setHeight(proxy()->pixelMetric(PM_SliderThickness));
-        rect.setWidth(proxy()->pixelMetric(PM_SliderLength));
+        rect.setHeight(proxy()->pixelMetric(PM_SliderThickness, option, widget));
+        rect.setWidth(proxy()->pixelMetric(PM_SliderLength, option, widget));
         int centerY = slider->rect.center().y() - rect.height() / 2;
         if (slider->tickPosition & QSlider::TicksAbove)
           centerY += tickSize;
@@ -5044,8 +5048,8 @@ QRect PhantomStyle::subControlRect(ComplexControl control,
           centerY -= tickSize;
         rect.moveTop(centerY);
       } else {
-        rect.setWidth(proxy()->pixelMetric(PM_SliderThickness));
-        rect.setHeight(proxy()->pixelMetric(PM_SliderLength));
+        rect.setWidth(proxy()->pixelMetric(PM_SliderThickness, option, widget));
+        rect.setHeight(proxy()->pixelMetric(PM_SliderLength, option, widget));
         int centerX = slider->rect.center().x() - rect.width() / 2;
         if (slider->tickPosition & QSlider::TicksAbove)
           centerX += tickSize;
@@ -5072,7 +5076,8 @@ QRect PhantomStyle::subControlRect(ComplexControl control,
     }
     case SC_SliderGroove: {
       QPoint grooveCenter = slider->rect.center();
-      const int grooveThickness = (int)Ph::dpiScaled(proxy()->pixelMetric(PM_SliderThickness)/2);
+      const int grooveThickness =
+          proxy()->pixelMetric(PM_SliderThickness, option, widget) / 2;
       if (slider->orientation == Qt::Horizontal) {
         rect.setHeight(grooveThickness);
         if (slider->tickPosition & QSlider::TicksAbove)
@@ -5154,7 +5159,8 @@ QRect PhantomStyle::subControlRect(ComplexControl control,
       int topMargin = 0;
       if (groupBox->subControls & (SC_GroupBoxLabel | SC_GroupBoxCheckBox)) {
         int fontHeight = option->fontMetrics.height();
-        topMargin = qMax(pixelMetric(PM_IndicatorHeight), fontHeight);
+        topMargin = qMax(pixelMetric(PM_IndicatorHeight, option, widget),
+                         fontHeight);
         if (Ph::GroupBoxLabelOnFrame) {
           topMargin /= 2;
         } else {

@@ -55,7 +55,10 @@ QColor qcolor_of_rgb(qreal r, qreal g, qreal b);
 Hsl hsl_of_rgb(qreal r, qreal g, qreal b);
 Rgb rgb_of_hsl(qreal h, qreal s, qreal l);
 // Wrap hue to [0, 360); never saturate() a hue (destroys wraparound).
+// NaN maps to 0.0, like saturate() below.
 inline qreal normalizeHue(qreal h) {
+  if (qIsNaN(h))
+    return 0.0;
   qreal w = std::fmod(h, 360.0);
   if (w < 0.0)
     w += 360.0;
